@@ -5,7 +5,9 @@ import '../../../data/datasources/api_client.dart';
 import '../../../data/repositories/auth_repository.dart';
 
 class ProfileDetailsScreen extends StatefulWidget {
-  const ProfileDetailsScreen({super.key});
+  final bool isPlayer;
+
+  const ProfileDetailsScreen({super.key, required this.isPlayer});
 
   @override
   State<ProfileDetailsScreen> createState() => _ProfileDetailsScreenState();
@@ -154,39 +156,41 @@ class _ProfileDetailsScreenState extends State<ProfileDetailsScreen> {
                         ),
                   onTap: _selectDateOfBirth,
                 ),
-                const Divider(),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _positionController,
-                  decoration: const InputDecoration(
-                    labelText: 'Pozycja na boisku',
-                    hintText: 'np. napastnik, obrońca',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.sports_soccer),
+                if (widget.isPlayer) ...[
+                  const Divider(),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _positionController,
+                    decoration: const InputDecoration(
+                      labelText: 'Pozycja na boisku',
+                      hintText: 'np. napastnik, obrońca',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.sports_soccer),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: _preferredFoot,
-                  decoration: const InputDecoration(
-                    labelText: 'Preferowana noga',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.directions_run),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: _preferredFoot,
+                    decoration: const InputDecoration(
+                      labelText: 'Preferowana noga',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.directions_run),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: '', child: Text('Nie podano')),
+                      DropdownMenuItem(value: 'left', child: Text('Lewa')),
+                      DropdownMenuItem(value: 'right', child: Text('Prawa')),
+                      DropdownMenuItem(value: 'both', child: Text('Obie')),
+                    ],
+                    onChanged: _isSaving
+                        ? null
+                        : (value) => setState(
+                            () => _preferredFoot = value?.isEmpty == true
+                                ? null
+                                : value,
+                          ),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('Nie podano')),
-                    DropdownMenuItem(value: 'left', child: Text('Lewa')),
-                    DropdownMenuItem(value: 'right', child: Text('Prawa')),
-                    DropdownMenuItem(value: 'both', child: Text('Obie')),
-                  ],
-                  onChanged: _isSaving
-                      ? null
-                      : (value) => setState(
-                          () => _preferredFoot = value?.isEmpty == true
-                              ? null
-                              : value,
-                        ),
-                ),
+                ],
                 const SizedBox(height: 32),
                 FilledButton(
                   onPressed: _isSaving ? null : _saveProfile,

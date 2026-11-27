@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../data/datasources/api_client.dart';
 import '../../data/models/dashboard_models.dart';
 import '../../data/models/profile_photo_model.dart';
+import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/dashboard_repository.dart';
 import 'auth/login_screen.dart';
@@ -35,6 +36,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<TeamMemberModel> _teamMembers = [];
   List<TacticModel> _tactics = [];
   List<MedicalReportModel> _medicalReports = [];
+  UserModel? _currentUser;
   File? _profilePhoto;
   Uint8List? _profilePhotoBytes;
   bool _isLoading = true;
@@ -53,9 +55,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _dashboardRepository.fetchTeamMembers(),
         _dashboardRepository.fetchTactics(),
       ];
+      int? medicalReportsIndex;
       if (widget.userRole == 'Trener') {
+        medicalReportsIndex = requests.length;
         requests.add(_dashboardRepository.fetchMedicalReports());
       }
+      final currentUserIndex = requests.length;
+      requests.add(_authRepository.fetchCurrentUser());
       final results = await Future.wait(requests);
       ProfilePhotoModel? profilePhoto;
       try {
@@ -68,9 +74,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _events = results[0] as List<EventModel>;
         _teamMembers = results[1] as List<TeamMemberModel>;
         _tactics = results[2] as List<TacticModel>;
+        _currentUser = results[currentUserIndex] as UserModel;
         _profilePhotoBytes = profilePhoto?.bytes;
-        if (results.length > 3) {
-          _medicalReports = results[3] as List<MedicalReportModel>;
+        if (medicalReportsIndex != null) {
+          _medicalReports =
+              results[medicalReportsIndex] as List<MedicalReportModel>;
         }
         _isLoading = false;
       });
@@ -201,7 +209,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Najbliższy mecz',
+                      'Najbliższe wydarzenie',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
@@ -226,14 +234,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         label: const Text(
                           'Zgłoś obecność / absencję',
                           style: TextStyle(color: Colors.white),
-                        ),
-                      )
-                    else
-                      const Text(
-                        ' Zgłoszonych zawodników: 14/18',
-                        style: TextStyle(
-                          color: Colors.green,
-                          fontWeight: FontWeight.bold,
                         ),
                       ),
                   ],
@@ -272,16 +272,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
-            const SizedBox(height: 16),
-            const Text(
-              'Ostatnie powiadomienia',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            const ListTile(
-              leading: Icon(Icons.fitness_center, color: Colors.green),
-              title: Text('Trening: Wtorek 18:30'),
-              subtitle: Text('Boisko boczne (zbiórka 18:15)'),
-            ),
           ],
         ),
         if (isCoach)
@@ -343,6 +333,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final minute = date.minute.toString().padLeft(2, '0');
     return '$day.$month.${date.year}, $hour:$minute';
   }
+
+  String _formatProfileDate(DateTime value) {
+    final date = value.toLocal();
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day.$month.${date.year}';
+  }
+
+  String _profileValue(String? value) {
+    final normalized = value?.trim();
+    return normalized == null || normalized.isEmpty ? 'Nie podano' : normalized;
+  }
+
+  String _preferredFootLabel(String? preferredFoot) => switch (preferredFoot) {
+    'left' => 'Lewa',
+    'right' => 'Prawa',
+    'both' => 'Obie',
+    _ => 'Nie podano',
+  };
 
   // WIDOK 2: Taktyka
   Widget _buildTacticsScreen(bool isCoach) {
@@ -685,6 +694,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // WIDOK 4: Profil
   Widget _buildProfileScreen() {
+    final user = _currentUser;
+    final dateOfBirth = user?.dateOfBirth;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -703,11 +714,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Zalogowany jako: ${widget.userRole}',
+          user?.fullName ?? '',
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
+        const SizedBox(height: 4),
+        Text(user?.email ?? '', textAlign: TextAlign.center),
+        const SizedBox(height: 4),
+        Text(
+          'Zalogowany jako: ${widget.userRole}',
+          textAlign: TextAlign.center,
+        ),
         const SizedBox(height: 24),
+        const Text(
+          'Dane osobowe',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.public),
+                title: const Text('Narodowość'),
+                subtitle: Text(_profileValue(user?.nationality)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.cake_outlined),
+                title: const Text('Data urodzenia'),
+                subtitle: Text(
+                  dateOfBirth == null
+                      ? 'Nie podano'
+                      : _formatProfileDate(dateOfBirth),
+                ),
+              ),
+              if (user?.role == 'player') ...[
+                ListTile(
+                  leading: const Icon(Icons.sports_soccer),
+                  title: const Text('Pozycja na boisku'),
+                  subtitle: Text(_profileValue(user?.position)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.directions_run),
+                  title: const Text('Preferowana noga'),
+                  subtitle: Text(_preferredFootLabel(user?.preferredFoot)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () async {
             final photo = await Navigator.of(context).push<File>(
@@ -741,13 +796,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ProfileDetailsScreen()),
+          onPressed: () async {
+            final updatedUser = await Navigator.of(context).push<UserModel>(
+              MaterialPageRoute(
+                builder: (_) =>
+                    ProfileDetailsScreen(isPlayer: user?.role == 'player'),
+              ),
             );
+            if (updatedUser != null && mounted) {
+              setState(() => _currentUser = updatedUser);
+            }
           },
           icon: const Icon(Icons.badge_outlined),
-          label: const Text('Uzupełnij dane osobowe'),
+          label: Text(
+            user == null ? 'Uzupełnij dane osobowe' : 'Edytuj dane osobowe',
+          ),
         ),
         const SizedBox(height: 16),
         const Center(child: Text('Wersja aplikacji: 1.0.0-dev')),

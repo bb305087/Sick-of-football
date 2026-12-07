@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/nationality_flag.dart';
 import '../../../data/models/dashboard_models.dart';
 
 class TacticDetailScreen extends StatelessWidget {
@@ -202,9 +203,13 @@ class TacticDetailScreen extends StatelessWidget {
   Widget _playerChip(_PitchSlot slot, Map<String, dynamic>? player) {
     final playerId = player?['player_id']?.toString();
     final matchingPlayers = players.where((item) => item.id == playerId);
-    final name = matchingPlayers.isEmpty
+    final matchingPlayer = matchingPlayers.isEmpty ? null : matchingPlayers.first;
+    final name = matchingPlayer == null
         ? 'Nie wybrano'
-        : _surnameOf(matchingPlayers.first.name);
+        : _surnameOf(matchingPlayer.name);
+    final nationalityFlag = flagEmojiForNationality(
+      matchingPlayer?.nationality,
+    );
     return Align(
       alignment: Alignment(slot.x * 2 - 1, slot.y * 2 - 1),
       child: SizedBox(
@@ -212,18 +217,51 @@ class TacticDetailScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(
-              radius: 21,
-              backgroundColor: player == null
-                  ? Colors.white.withValues(alpha: 0.25)
-                  : Colors.white,
-              child: Text(
-                slot.position,
-                style: TextStyle(
-                  color: player == null ? Colors.white : Colors.green[900],
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
+            SizedBox(
+              width: 46,
+              height: 46,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Center(
+                    child: CircleAvatar(
+                      radius: 21,
+                      backgroundColor: player == null
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : Colors.white,
+                      child: Text(
+                        slot.position,
+                        style: TextStyle(
+                          color: player == null
+                              ? Colors.white
+                              : Colors.green[900],
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (nationalityFlag != null)
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Semantics(
+                        label: 'Flaga narodowości: $nationalityFlag',
+                        child: Container(
+                          padding: const EdgeInsets.all(1),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1),
+                          ),
+                          child: Text(
+                            nationalityFlag,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 3),

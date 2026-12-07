@@ -34,12 +34,14 @@ class TeamMemberModel {
   final String name;
   final String availability;
   final String role;
+  final String? nationality;
 
   const TeamMemberModel({
     required this.id,
     required this.name,
     required this.availability,
     required this.role,
+    this.nationality,
   });
 
   factory TeamMemberModel.fromJson(Map<String, dynamic> json) {
@@ -48,6 +50,7 @@ class TeamMemberModel {
       name: (json['name'] ?? json['full_name']) as String,
       availability: (json['availability'] ?? 'unknown') as String,
       role: (json['role'] ?? 'player').toString(),
+      nationality: json['nationality'] as String?,
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../data/models/profile_photo_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/dashboard_repository.dart';
+import '../../core/utils/nationality_flag.dart';
 import 'auth/login_screen.dart';
 import 'tactics/tactic_detail_screen.dart';
 import 'tactics/tactic_editor_screen.dart';
@@ -344,6 +345,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _profileValue(String? value) {
     final normalized = value?.trim();
     return normalized == null || normalized.isEmpty ? 'Nie podano' : normalized;
+  }
+
+  String _nationalityValue(String? value) {
+    final normalized = value?.trim();
+    if (normalized == null || normalized.isEmpty) return 'Nie podano';
+    final label = countryNameForNationality(normalized) ?? normalized;
+    final flag = flagEmojiForNationality(normalized);
+    return flag == null ? label : '$flag $label';
   }
 
   String _preferredFootLabel(String? preferredFoot) => switch (preferredFoot) {
@@ -696,20 +705,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildProfileScreen() {
     final user = _currentUser;
     final dateOfBirth = user?.dateOfBirth;
+    final nationalityFlag = flagEmojiForNationality(user?.nationality);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
         Center(
-          child: CircleAvatar(
-            radius: 40,
-            backgroundImage: _profilePhoto == null
-                ? (_profilePhotoBytes == null
-                      ? null
-                      : MemoryImage(_profilePhotoBytes!))
-                : FileImage(_profilePhoto!),
-            child: _profilePhoto == null && _profilePhotoBytes == null
-                ? const Icon(Icons.person, size: 40)
-                : null,
+          child: SizedBox(
+            width: 88,
+            height: 88,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 40,
+                    backgroundImage: _profilePhoto == null
+                        ? (_profilePhotoBytes == null
+                              ? null
+                              : MemoryImage(_profilePhotoBytes!))
+                        : FileImage(_profilePhoto!),
+                    child: _profilePhoto == null && _profilePhotoBytes == null
+                        ? const Icon(Icons.person, size: 40)
+                        : null,
+                  ),
+                ),
+                if (nationalityFlag != null)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Semantics(
+                      label: 'Flaga narodowości: ${user?.nationality}',
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: Text(
+                          nationalityFlag,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -736,7 +777,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ListTile(
                 leading: const Icon(Icons.public),
                 title: const Text('Narodowość'),
-                subtitle: Text(_profileValue(user?.nationality)),
+                subtitle: Text(_nationalityValue(user?.nationality)),
               ),
               ListTile(
                 leading: const Icon(Icons.cake_outlined),
@@ -804,7 +845,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             );
             if (updatedUser != null && mounted) {
-              setState(() => _currentUser = updatedUser);
+              setState(() {
+                _currentUser = updatedUser;
+                _teamMembers = _teamMembers.map((member) {
+                  if (member.id != updatedUser.id) return member;
+                  return TeamMemberModel(
+                    id: member.id,
+                    name: member.name,
+                    availability: member.availability,
+                    role: member.role,
+                    nationality: updatedUser.nationality,
+                  );
+                }).toList();
+              });
             }
           },
           icon: const Icon(Icons.badge_outlined),

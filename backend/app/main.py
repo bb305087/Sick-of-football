@@ -383,7 +383,7 @@ async def team_members(user: Annotated[User, Depends(require_club_member)],
                        db: Annotated[AsyncSession, Depends(get_db)]) -> list[dict]:
     rows = (await db.scalars(select(User).where(User.club_id == user.club_id).order_by(User.full_name))).all()
     return [{"id": str(member.id), "name": member.full_name, "email": member.email,
-             "role": member.role.value}
+             "role": member.role.value, "nationality": member.nationality}
             for member in rows]
 
 @app.delete("/api/team/members/{member_id}", status_code=204)

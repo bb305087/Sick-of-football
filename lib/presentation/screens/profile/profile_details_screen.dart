@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:country_picker/country_picker.dart';
 
 import '../../../data/datasources/api_client.dart';
 import '../../../data/repositories/auth_repository.dart';
+import '../../../core/utils/nationality_flag.dart';
 
 class ProfileDetailsScreen extends StatefulWidget {
   final bool isPlayer;
@@ -60,6 +62,37 @@ class _ProfileDetailsScreenState extends State<ProfileDetailsScreen> {
     if (selected != null && mounted) {
       setState(() => _dateOfBirth = selected);
     }
+  }
+
+  void _selectNationality() {
+    if (_isSaving) return;
+    showCountryPicker(
+      context: context,
+      showPhoneCode: false,
+      countryListTheme: CountryListThemeData(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        textStyle: Theme.of(context).textTheme.bodyLarge,
+        bottomSheetHeight: MediaQuery.sizeOf(context).height * 0.75,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        inputDecoration: const InputDecoration(
+          labelText: 'Szukaj kraju',
+          hintText: 'Wpisz nazwę kraju',
+          prefixIcon: Icon(Icons.search),
+          border: OutlineInputBorder(),
+        ),
+      ),
+      onSelect: (country) {
+        setState(() => _nationalityController.text = country.countryCode);
+      },
+    );
+  }
+
+  String _nationalityFieldValue() {
+    final value = _optionalValue(_nationalityController.text);
+    if (value == null) return 'Wybierz narodowość';
+    final flag = flagEmojiForNationality(value);
+    final countryName = countryNameForNationality(value) ?? value;
+    return flag == null ? countryName : '$flag $countryName';
   }
 
   Future<void> _saveProfile() async {
@@ -129,12 +162,34 @@ class _ProfileDetailsScreenState extends State<ProfileDetailsScreen> {
                   'Wszystkie pola są opcjonalne. Możesz je zostawić puste.',
                 ),
                 const SizedBox(height: 24),
-                TextField(
-                  controller: _nationalityController,
-                  decoration: const InputDecoration(
-                    labelText: 'Narodowość',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.public),
+                InkWell(
+                  onTap: _selectNationality,
+                  borderRadius: BorderRadius.circular(4),
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Narodowość',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.public),
+                      suffixIcon: _nationalityController.text.isEmpty
+                          ? const Icon(Icons.arrow_drop_down)
+                          : IconButton(
+                              tooltip: 'Wyczyść',
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => setState(
+                                      _nationalityController.clear,
+                                    ),
+                              icon: const Icon(Icons.clear),
+                            ),
+                    ),
+                    child: Text(
+                      _nationalityFieldValue(),
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: _nationalityController.text.isEmpty
+                            ? Theme.of(context).colorScheme.onSurfaceVariant
+                            : null,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

@@ -149,6 +149,7 @@ def test_coach_sees_at_least_eleven_seeded_players() -> None:
     )
 
     assert response.status_code == 200
+    assert all("nationality" in member for member in response.json())
     players = [member for member in response.json() if member["role"] == "player"]
     assert len(players) >= 11
     assert any(member["name"] == "Jan Kowalski" for member in players)

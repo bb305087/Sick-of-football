@@ -7,12 +7,13 @@ void main() {
   testWidgets('displays the substitute player below the pitch', (
     WidgetTester tester,
   ) async {
-    const starter = TeamMemberModel(
-      id: 'player-1',
-      name: 'Starting Player',
-      availability: 'available',
-      role: 'player',
-    );
+    final starter = TeamMemberModel.fromJson({
+      'id': 'player-1',
+      'name': 'Starting Player',
+      'availability': 'available',
+      'role': 'player',
+      'nationality': 'PL',
+    });
     const substitute = TeamMemberModel(
       id: 'player-12',
       name: 'Bench Player',
@@ -33,7 +34,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: TacticDetailScreen(
           tactic: tactic,
           players: [starter, substitute],
@@ -49,5 +50,6 @@ void main() {
     expect(find.text('Player'), findsOneWidget);
     expect(find.text('Starting Player'), findsNothing);
     expect(find.byIcon(Icons.person_outline), findsOneWidget);
+    expect(find.text('🇵🇱'), findsOneWidget);
   });
 }

@@ -17,6 +17,7 @@ import 'player/add_medical_report_screen.dart';
 import 'player/medical_report_detail_screen.dart';
 import 'profile/add_profile_photo_screen.dart';
 import 'profile/profile_details_screen.dart';
+import '../widgets/nationality_badge.dart';
 import 'event_detail_screen.dart';
 import 'event_editor_screen.dart';
 
@@ -580,9 +581,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (isCoach && _medicalReports.isNotEmpty)
               ..._medicalReports.map(
                 (report) => ListTile(
-                  leading: const Icon(
-                    Icons.medical_services,
-                    color: Colors.red,
+                  leading: NationalityBadge(
+                    nationality: _teamMemberFor(report.playerId)?.nationality,
+                    child: const CircleAvatar(
+                      backgroundColor: Colors.transparent,
+                      child: Icon(Icons.medical_services, color: Colors.red),
+                    ),
                   ),
                   title: Text(report.diagnosis),
                   subtitle: Text(_playerNameFor(report.playerId)),
@@ -592,7 +596,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ..._teamMembers.map(
               (member) => ListTile(
-                leading: CircleAvatar(child: Text(member.name.substring(0, 1))),
+                leading: _teamMemberAvatar(member),
                 title: Text(member.name),
                 subtitle: Text(
                   member.availability == 'present'
@@ -664,9 +668,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  String _playerNameFor(String playerId) {
+  TeamMemberModel? _teamMemberFor(String playerId) {
     final player = _teamMembers.where((member) => member.id == playerId);
-    return player.isEmpty ? 'Nieznany zawodnik' : player.first.name;
+    return player.isEmpty ? null : player.first;
+  }
+
+  String _playerNameFor(String playerId) {
+    return _teamMemberFor(playerId)?.name ?? 'Nieznany zawodnik';
+  }
+
+  Widget _teamMemberAvatar(TeamMemberModel member) {
+    return NationalityBadge(
+      nationality: member.nationality,
+      child: CircleAvatar(
+        child: Text(member.name.isEmpty ? '?' : member.name.substring(0, 1)),
+      ),
+    );
   }
 
   Future<void> _openMedicalReport(MedicalReportModel report) async {

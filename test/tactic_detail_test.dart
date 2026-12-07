@@ -19,6 +19,7 @@ void main() {
       name: 'Bench Player',
       availability: 'available',
       role: 'player',
+      nationality: 'JP',
     );
     const tactic = TacticModel(
       id: 'tactic-1',
@@ -51,5 +52,6 @@ void main() {
     expect(find.text('Starting Player'), findsNothing);
     expect(find.byIcon(Icons.person_outline), findsOneWidget);
     expect(find.text('🇵🇱'), findsOneWidget);
+    expect(find.text('🇯🇵'), findsOneWidget);
   });
 }

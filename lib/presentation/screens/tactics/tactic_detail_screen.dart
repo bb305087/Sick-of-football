@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/nationality_flag.dart';
 import '../../../data/models/dashboard_models.dart';
+import '../../widgets/nationality_badge.dart';
 
 class TacticDetailScreen extends StatelessWidget {
   final TacticModel tactic;
@@ -157,13 +158,17 @@ class TacticDetailScreen extends StatelessWidget {
   Widget _substituteChip(Map<String, dynamic> player) {
     final playerId = player['player_id']?.toString();
     final matchingPlayers = players.where((item) => item.id == playerId);
-    final name = matchingPlayers.isEmpty
-        ? 'Zawodnik'
-        : matchingPlayers.first.name;
+    final matchingPlayer = matchingPlayers.isEmpty
+        ? null
+        : matchingPlayers.first;
+    final name = matchingPlayer?.name ?? 'Zawodnik';
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        leading: NationalityBadge(
+          nationality: matchingPlayer?.nationality,
+          child: const CircleAvatar(child: Icon(Icons.person_outline)),
+        ),
         title: Text(name),
         subtitle: const Text('Rezerwowy'),
       ),

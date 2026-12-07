@@ -12,14 +12,34 @@ class ApiConstants {
   static const String loginEndpoint = '/api/auth/login';
 
   static String get resolvedBaseUrl {
-    if (baseUrl.isNotEmpty) {
-      return baseUrl;
+    var url = baseUrl;
+    if (url.isEmpty) {
+      if (kIsWeb) {
+        url = 'http://127.0.0.1:8000';
+      } else if (defaultTargetPlatform == TargetPlatform.android) {
+        url = 'http://10.0.2.2:8000';
+      } else {
+        url = 'http://127.0.0.1:8000';
+      }
     }
-    if (kIsWeb) {
-      return 'http://127.0.0.1:8000';
+    if (kReleaseMode) {
+      validateReleaseBaseUrl(url);
     }
-    return defaultTargetPlatform == TargetPlatform.android
-        ? 'http://10.0.2.2:8000'
-        : 'http://127.0.0.1:8000';
+    return url;
+  }
+
+  static void validateBuildConfiguration() {
+    if (kReleaseMode) {
+      validateReleaseBaseUrl(baseUrl);
+    }
+  }
+
+  static void validateReleaseBaseUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw StateError(
+        'Release builds require API_BASE_URL to be an absolute HTTPS URL.',
+      );
+    }
   }
 }

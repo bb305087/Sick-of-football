@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'core/constants/api_constants.dart';
 import 'presentation/screens/auth/login_screen.dart';
 
 void main() {
+  ApiConstants.validateBuildConfiguration();
   runApp(const MyApp());
 }
 

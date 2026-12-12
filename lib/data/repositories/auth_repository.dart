@@ -86,6 +86,18 @@ class AuthRepository {
     }
   }
 
+  /// Unieważnia wszystkie sesje użytkownika (refresh tokeny i wydane access tokeny).
+  Future<void> logoutAll() async {
+    try {
+      await _apiClient.post(
+        '/api/v1/auth/logout-all',
+        accessToken: await _requiredAccessToken(),
+      );
+    } finally {
+      await _storage.clearTokens();
+    }
+  }
+
   Future<UserModel> fetchCurrentUser() async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.get('/api/v1/users/me', accessToken: token);

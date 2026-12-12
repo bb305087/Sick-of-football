@@ -81,6 +81,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     });
   }
 
+  Future<void> _signOut(Future<void> Function() logout) async {
+    await PushService.instance.unregister(_dashboardRepository);
+    try {
+      await logout();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Wylogowano lokalnie, ale serwer zwrócił błąd: ${error.message}',
+          ),
+          backgroundColor: Colors.orange[800],
+        ),
+      );
+    }
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
+  }
+
   Future<void> _unlockMedicalReports() async {
     final messenger = ScaffoldMessenger.of(context);
     final auth = LocalAuthentication();
@@ -195,27 +217,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Wyloguj',
-            onPressed: () async {
-              await PushService.instance.unregister(_dashboardRepository);
-              try {
-                await _authRepository.logout();
-              } on ApiException catch (error) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Wylogowano lokalnie, ale serwer zwrócił błąd: ${error.message}',
-                    ),
-                    backgroundColor: Colors.orange[800],
-                  ),
-                );
-              }
-              if (!context.mounted) return;
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (_) => false,
-              );
-            },
+            onPressed: () => _signOut(_authRepository.logout),
           ),
         ],
       ),
@@ -954,6 +956,12 @@ class _DashboardScreenState extends State<DashboardScreen>
           label: Text(
             user == null ? 'Uzupełnij dane osobowe' : 'Edytuj dane osobowe',
           ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => _signOut(_authRepository.logoutAll),
+          icon: const Icon(Icons.devices_other),
+          label: const Text('Wyloguj ze wszystkich urządzeń'),
         ),
         const SizedBox(height: 16),
         const Center(child: Text('Wersja aplikacji: 1.0.0-dev')),

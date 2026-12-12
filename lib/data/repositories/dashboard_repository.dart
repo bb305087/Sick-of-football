@@ -16,7 +16,10 @@ class DashboardRepository {
 
   Future<List<EventModel>> fetchEvents() async {
     final token = await _requiredAccessToken();
-    final response = await _apiClient.get('/api/events', accessToken: token);
+    final response = await _apiClient.get(
+      '/api/v1/events?limit=100',
+      accessToken: token,
+    );
     final items = response is List
         ? response
         : (response as Map<String, dynamic>)['items'];
@@ -34,13 +37,13 @@ class DashboardRepository {
   }) async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.post(
-      '/api/events',
+      '/api/v1/events',
       accessToken: token,
       body: {
         'type': type,
         'title': title,
-        'starts_at': startsAt.toIso8601String(),
-        'ends_at': endsAt.toIso8601String(),
+        'starts_at': startsAt.toUtc().toIso8601String(),
+        'ends_at': endsAt.toUtc().toIso8601String(),
         if (location.trim().isNotEmpty) 'location': location.trim(),
       },
     );
@@ -50,7 +53,7 @@ class DashboardRepository {
   Future<ProfilePhotoModel?> fetchProfilePhoto() async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.get(
-      '/api/profile/photo',
+      '/api/v1/users/me/photo',
       accessToken: token,
     );
     if (response is! Map<String, dynamic> || response['content'] == null) {
@@ -68,7 +71,7 @@ class DashboardRepository {
       _ => 'image/jpeg',
     };
     await _apiClient.put(
-      '/api/profile/photo',
+      '/api/v1/users/me/photo',
       accessToken: token,
       body: {'content': base64Encode(bytes), 'content_type': contentType},
     );
@@ -77,7 +80,7 @@ class DashboardRepository {
   Future<List<TeamMemberModel>> fetchTeamMembers() async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.get(
-      '/api/team/members',
+      '/api/v1/club/members?limit=100',
       accessToken: token,
     );
     final items = response is List
@@ -103,13 +106,10 @@ class DashboardRepository {
 
   Future<List<TacticModel>> fetchTactics() async {
     final token = await _requiredAccessToken();
-    dynamic response;
-    try {
-      response = await _apiClient.get('/api/v1/tactics', accessToken: token);
-    } on ApiException catch (error) {
-      if (error.statusCode != 404) rethrow;
-      response = await _apiClient.get('/api/tactics', accessToken: token);
-    }
+    final response = await _apiClient.get(
+      '/api/v1/tactics?limit=100',
+      accessToken: token,
+    );
 
     final items = response is List
         ? response
@@ -188,21 +188,16 @@ class DashboardRepository {
 
   Future<void> deleteTactic(String tacticId) async {
     final token = await _requiredAccessToken();
-    try {
-      await _apiClient.delete('/api/v1/tactics/$tacticId', accessToken: token);
-    } on ApiException catch (error) {
-      if (error.statusCode != 405 && error.statusCode != 404) rethrow;
-      await _apiClient.delete('/api/tactics/$tacticId', accessToken: token);
-    }
+    await _apiClient.delete('/api/v1/tactics/$tacticId', accessToken: token);
   }
 
   Future<List<MedicalReportModel>> fetchMedicalReports() async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.get(
-      '/api/medical-reports',
+      '/api/v1/medical-reports?limit=100',
       accessToken: token,
     );
-    return (response as List<dynamic>)
+    return ((response as Map<String, dynamic>)['items'] as List<dynamic>)
         .map(
           (item) => MedicalReportModel.fromJson(item as Map<String, dynamic>),
         )
@@ -218,7 +213,7 @@ class DashboardRepository {
   }) async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.post(
-      '/api/medical-reports',
+      '/api/v1/medical-reports',
       accessToken: token,
       body: {
         'player_id': playerId,
@@ -233,18 +228,10 @@ class DashboardRepository {
 
   Future<void> deleteMedicalReport(String reportId) async {
     final token = await _requiredAccessToken();
-    try {
-      await _apiClient.delete(
-        '/api/medical-reports/$reportId',
-        accessToken: token,
-      );
-    } on ApiException catch (error) {
-      if (error.statusCode != 404) rethrow;
-      await _apiClient.delete(
-        '/api/v1/medical-reports/$reportId',
-        accessToken: token,
-      );
-    }
+    await _apiClient.delete(
+      '/api/v1/medical-reports/$reportId',
+      accessToken: token,
+    );
   }
 
   Future<void> setAttendance({
@@ -257,8 +244,8 @@ class DashboardRepository {
     if (reason != null) {
       body['reason'] = reason;
     }
-    await _apiClient.post(
-      '/api/events/$eventId/attendance',
+    await _apiClient.put(
+      '/api/v1/events/$eventId/availability',
       accessToken: token,
       body: body,
     );

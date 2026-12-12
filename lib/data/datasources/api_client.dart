@@ -96,8 +96,8 @@ class ApiClient {
     if (responseWithBody.statusCode == 401 &&
         retryAfterRefresh &&
         accessToken != null &&
-        endpoint != '/api/auth/refresh' &&
-        endpoint != '/api/auth/logout') {
+        endpoint != '/api/v1/auth/refresh' &&
+        endpoint != '/api/v1/auth/logout') {
       final refreshedToken = await _refreshAccessToken();
       return _send(
         method,
@@ -146,7 +146,7 @@ class ApiClient {
     try {
       response = await _send(
         'POST',
-        '/api/auth/refresh',
+        '/api/v1/auth/refresh',
         body: {'refresh_token': refreshToken},
         retryAfterRefresh: false,
       );

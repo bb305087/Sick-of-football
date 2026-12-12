@@ -29,6 +29,10 @@ class UserMe(BaseModel):
     role: Role
     club_id: UUID | None
     created_at: datetime
+    nationality: str | None = None
+    date_of_birth: datetime | None = None
+    position: str | None = None
+    preferred_foot: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -62,7 +66,24 @@ class ChangePassword(StrictInput):
 
 
 class UpdateMe(StrictInput):
-    full_name: str = Field(min_length=1, max_length=100)
+    full_name: str | None = Field(default=None, min_length=1, max_length=100)
+    nationality: str | None = Field(default=None, max_length=80)
+    date_of_birth: datetime | None = None
+    position: str | None = Field(default=None, max_length=40)
+    preferred_foot: str | None = Field(default=None, max_length=10)
+
+
+class ProfilePhotoIn(StrictInput):
+    content: str = Field(min_length=1, max_length=1_000_000)
+    content_type: str = Field(max_length=20)
+
+
+class MedicalReportIn(StrictInput):
+    player_id: UUID
+    diagnosis: str = Field(min_length=1, max_length=200)
+    details: str | None = Field(default=None, max_length=10000)
+    occurred_on: datetime | None = None
+    cleared_on: datetime | None = None
 
 
 class TokenPair(BaseModel):
@@ -70,6 +91,10 @@ class TokenPair(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+
+
+class LoginOut(TokenPair):
+    user: UserMe
 
 
 class ClubUpdate(StrictInput):

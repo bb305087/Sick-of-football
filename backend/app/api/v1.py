@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -11,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.main import cipher_from_settings, create_access_token, limiter
-from app.models import Availability, Club, DeviceToken, Event, Invitation, MedicalReport, Tactic, User
+from app.models import (Availability, Club, DeviceToken, Event, Invitation, MedicalReport,
+                        ProfilePhoto, Tactic, User)
 from app.models.device_token import Platform
 from app.models.event import AvailabilityStatus, EventType
 from app.models.user import Role
@@ -19,8 +22,8 @@ from app.models.refresh_token import RefreshToken
 from app.api.deps import get_current_user, require_club_member, require_coach
 from app.schemas.v1 import (
     AvailabilityIn, ChangePassword, ClubUpdate, DeviceIn, EventCreate, EventUpdate,
-    InvitationCreate, InvitationPreview, Login, Refresh, RegisterCoach, RegisterPlayer,
-    TacticIn, TacticUpdate, TokenPair, UpdateMe, UserMe,
+    InvitationCreate, InvitationPreview, Login, LoginOut, MedicalReportIn, ProfilePhotoIn,
+    Refresh, RegisterCoach, RegisterPlayer, TacticIn, TacticUpdate, TokenPair, UpdateMe, UserMe,
 )
 from app.security import hash_password, new_opaque_token, sha256_hex, validate_password_strength, verify_password
 from app.services.audit import audit
@@ -65,7 +68,8 @@ def tactic_out(tactic: Tactic) -> dict:
 
 
 @router.get("/health")
-async def health() -> dict[str, str]:
+async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> dict[str, str]:
+    await db.execute(select(1))
     return {"status": "ok"}
 
 
@@ -131,13 +135,13 @@ async def register_player(
     return user_out(user)
 
 
-@router.post("/auth/login", response_model=TokenPair)
+@router.post("/auth/login", response_model=LoginOut)
 @limiter.limit("10/minute")
 async def login(
     payload: Login, request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> TokenPair:
+) -> LoginOut:
     email = payload.email.casefold()
     user = await db.scalar(select(User).where(User.email == email))
     if user is None:
@@ -164,7 +168,7 @@ async def login(
                         expires_at=now + timedelta(days=settings.refresh_token_ttl_days)))
     await audit(db, "auth.login.success", actor_id=user.id, club_id=user.club_id)
     await db.commit()
-    return token_pair(user, settings, raw)
+    return LoginOut(**token_pair(user, settings, raw).model_dump(), user=user_out(user))
 
 
 @router.post("/auth/refresh", response_model=TokenPair)
@@ -266,10 +270,49 @@ async def update_me(
     payload: UpdateMe, user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserMe:
-    user.full_name = payload.full_name
+    # Only the fields the client sent are changed; role etc. are rejected by StrictInput.
+    for key in payload.model_fields_set:
+        value = getattr(payload, key)
+        if key == "full_name" and value is None:
+            continue
+        setattr(user, key, value)
     await db.commit()
     await db.refresh(user)
     return user_out(user)
+
+
+@router.get("/users/me/photo")
+async def get_profile_photo(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str | None]:
+    photo = await db.get(ProfilePhoto, user.id)
+    if photo is None:
+        return {"content": None, "content_type": None}
+    return {"content": base64.b64encode(photo.content).decode("ascii"),
+            "content_type": photo.content_type}
+
+
+@router.put("/users/me/photo")
+async def put_profile_photo(
+    payload: ProfilePhotoIn, user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    if payload.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(422, "Nieobsługiwany format zdjęcia.")
+    try:
+        content = base64.b64decode(payload.content, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise HTTPException(422, "Nieprawidłowe dane zdjęcia.") from exc
+    if not content or len(content) > 700_000:
+        raise HTTPException(413, "Zdjęcie jest za duże. Maksymalny rozmiar to 700 KB.")
+    photo = await db.get(ProfilePhoto, user.id)
+    if photo is None:
+        db.add(ProfilePhoto(user_id=user.id, content=content, content_type=payload.content_type))
+    else:
+        photo.content, photo.content_type = content, payload.content_type
+    await db.commit()
+    return {"content_type": payload.content_type}
 
 
 @router.get("/club")
@@ -309,8 +352,26 @@ async def list_members(
     members = list((await db.scalars(query)).all())
     total = await db.scalar(select(func.count(User.id)).where(User.club_id == user.club_id))
     items = [{"id": member.id, "full_name": member.full_name, "role": member.role,
+              "nationality": member.nationality,
               **({"email": member.email} if user.role == Role.COACH else {})} for member in members]
     return {"items": items, "total": total or 0, "limit": limit, "offset": offset}
+
+
+@router.delete("/club/members/{member_id}", status_code=204)
+async def remove_member(
+    member_id: UUID, user: Annotated[User, Depends(require_coach)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    if member_id == user.id:
+        raise HTTPException(400, "cannot_remove_self")
+    member = await db.scalar(select(User).where(User.id == member_id, User.club_id == user.club_id))
+    if member is None:
+        raise HTTPException(404, "member_not_found")
+    member.club_id = None
+    member.is_active = False
+    await audit(db, "member.remove", actor_id=user.id, club_id=user.club_id, resource_id=member_id)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/events")
@@ -454,7 +515,51 @@ async def list_availability(
 
 
 @router.get("/medical-reports")
-async def medical_reports(
+async def list_medical_reports(
+    user: Annotated[User, Depends(require_coach)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    response: Response,
+    limit: Limit = 20, offset: Offset = 0,
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    rows = list((await db.scalars(select(MedicalReport).where(
+        MedicalReport.club_id == user.club_id,
+    ).order_by(MedicalReport.created_at.desc()).limit(limit).offset(offset))).all())
+    total = await db.scalar(select(func.count(MedicalReport.id)).where(
+        MedicalReport.club_id == user.club_id))
+    items = [{"id": r.id, "player_id": r.player_id, "diagnosis": r.diagnosis,
+              "details": r.details, "occurred_on": r.occurred_on,
+              "cleared_on": r.cleared_on} for r in rows]
+    return {"items": items, "total": total or 0, "limit": limit, "offset": offset}
+
+
+@router.post("/medical-reports", status_code=201)
+async def create_medical_report(
+    payload: MedicalReportIn, user: Annotated[User, Depends(require_coach)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    player = await db.scalar(select(User).where(
+        User.id == payload.player_id, User.club_id == user.club_id))
+    if player is None:
+        raise HTTPException(404, "player_not_found")
+    report = MedicalReport(
+        club_id=user.club_id, player_id=player.id, created_by=user.id,
+        diagnosis=payload.diagnosis, details=payload.details,
+        occurred_on=payload.occurred_on.date() if payload.occurred_on else None,
+        cleared_on=payload.cleared_on.date() if payload.cleared_on else None)
+    db.add(report)
+    await db.flush()
+    await audit(db, "medical_report.create", actor_id=user.id, club_id=user.club_id,
+                resource_id=report.id)
+    await db.commit()
+    await db.refresh(report)
+    return {"id": report.id, "player_id": report.player_id, "diagnosis": report.diagnosis,
+            "details": report.details, "occurred_on": report.occurred_on,
+            "cleared_on": report.cleared_on}
+
+
+@router.get("/medical-reports/absences")
+async def absence_reasons(
     user: Annotated[User, Depends(require_coach)],
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -677,3 +782,14 @@ async def preview_invitation(
     if club is None:
         raise HTTPException(404, "invalid_invitation")
     return {"club_name": club.name}
+
+
+@router.delete("/devices/{token}", status_code=204)
+async def delete_device(
+    token: str, user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    await db.execute(delete(DeviceToken).where(
+        DeviceToken.fcm_token == token, DeviceToken.user_id == user.id))
+    await db.commit()
+    return Response(status_code=204)

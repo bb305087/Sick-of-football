@@ -9,7 +9,7 @@ class ApiConstants {
     'ALLOW_SELF_SIGNED_CERTS',
     defaultValue: false,
   );
-  static const String loginEndpoint = '/api/auth/login';
+  static const String loginEndpoint = '/api/v1/auth/login';
 
   static String get resolvedBaseUrl {
     var url = baseUrl;

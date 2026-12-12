@@ -15,7 +15,7 @@ class AuthRepository {
     required String password,
   }) async {
     final response = await _apiClient.post(
-      '/api/auth/login',
+      '/api/v1/auth/login',
       body: {'email': email, 'password': password},
     );
     final authResponse = AuthResponse.fromJson(response);
@@ -66,7 +66,7 @@ class AuthRepository {
     try {
       if (refreshToken != null && refreshToken.isNotEmpty) {
         await _apiClient.post(
-          '/api/auth/logout',
+          '/api/v1/auth/logout',
           body: {'refresh_token': refreshToken},
         );
       }
@@ -79,7 +79,7 @@ class AuthRepository {
 
   Future<UserModel> fetchCurrentUser() async {
     final token = await _requiredAccessToken();
-    final response = await _apiClient.get('/api/auth/me', accessToken: token);
+    final response = await _apiClient.get('/api/v1/users/me', accessToken: token);
     return UserModel.fromJson(response as Map<String, dynamic>);
   }
 
@@ -91,7 +91,7 @@ class AuthRepository {
   }) async {
     final token = await _requiredAccessToken();
     final response = await _apiClient.patch(
-      '/api/auth/me',
+      '/api/v1/users/me',
       accessToken: token,
       body: {
         'nationality': nationality,

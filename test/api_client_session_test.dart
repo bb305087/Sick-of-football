@@ -43,7 +43,7 @@ void main() {
     );
 
     await expectLater(
-      client.get('/api/auth/me', accessToken: 'old-access'),
+      client.get('/api/v1/users/me', accessToken: 'old-access'),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
     );
     expect(storage.access, isNull);

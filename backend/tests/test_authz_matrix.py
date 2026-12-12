@@ -71,11 +71,11 @@ def clubs() -> tuple[dict, dict]:
 
 
 PROTECTED = [
-    ("GET", "/api/auth/me"), ("GET", "/api/events"), ("GET", "/api/tactics"),
-    ("GET", "/api/team/members"), ("GET", "/api/medical-reports"),
-    ("GET", "/api/profile/photo"), ("GET", "/api/v1/users/me"),
-    ("GET", "/api/v1/club"), ("GET", "/api/v1/events"), ("GET", "/api/v1/tactics"),
-    ("GET", "/api/v1/medical-reports"), ("POST", "/api/v1/auth/logout-all"),
+    ("GET", "/api/v1/users/me"), ("GET", "/api/v1/users/me/photo"),
+    ("GET", "/api/v1/club"), ("GET", "/api/v1/club/members"),
+    ("GET", "/api/v1/events"), ("GET", "/api/v1/tactics"),
+    ("GET", "/api/v1/medical-reports"), ("GET", "/api/v1/medical-reports/absences"),
+    ("POST", "/api/v1/auth/logout-all"),
 ]
 
 
@@ -108,17 +108,14 @@ def test_coach_cannot_touch_objects_of_another_club(clubs) -> None:
             "title": "x", "lineup": [], "published": True,
             "expected_version": 1}),
         client.delete(f"/api/v1/tactics/{tac}", headers=h),
-        client.put(f"/api/tactics/{tac}", headers=h, json={"title": "x", "content": "x", "published": True}),
-        client.delete(f"/api/tactics/{tac}", headers=h),
         client.delete(f"/api/v1/club/invitations/{inv}", headers=h),
-        client.delete(f"/api/invitations/{inv}", headers=h),
-        client.post(f"/api/events/{ev}/attendance", headers=h, json={"status": "present"}),
+        client.put(f"/api/v1/events/{ev}/availability", headers=h, json={"status": "present"}),
     ]
     assert [r.status_code for r in checks] == [404] * len(checks)
     # Lists never contain club B objects.
     ids = {e["id"] for e in client.get("/api/v1/events?limit=100", headers=h).json()["items"]}
     assert ev not in ids
-    ids = {t["id"] for t in client.get("/api/tactics", headers=h).json()}
+    ids = {t["id"] for t in client.get("/api/v1/tactics?limit=100", headers=h).json()["items"]}
     assert tac not in ids
 
 
@@ -128,17 +125,17 @@ def test_player_gets_403_on_coach_functions(clubs) -> None:
     starts = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     checks = [
         client.post("/api/v1/events", headers=h, json={"type": "match", "title": "x", "starts_at": starts}),
-        client.post("/api/events", headers=h, json={"type": "match", "title": "x", "starts_at": starts}),
         client.patch(f"/api/v1/events/{a['event_id']}", headers=h, json={"title": "x"}),
         client.delete(f"/api/v1/events/{a['event_id']}", headers=h),
         client.post("/api/v1/tactics", headers=h, json={"title": "x", "lineup": []}),
         client.delete(f"/api/v1/tactics/{a['tactic_id']}", headers=h),
         client.get("/api/v1/medical-reports", headers=h),
-        client.get("/api/medical-reports", headers=h),
+        client.get("/api/v1/medical-reports/absences", headers=h),
+        client.post("/api/v1/medical-reports", headers=h, json={"player_id": str(uuid4()), "diagnosis": "x"}),
         client.post("/api/v1/club/invitations", headers=h, json={"expires_in_hours": 1, "max_uses": 1}),
-        client.get("/api/invitations", headers=h),
+        client.get("/api/v1/club/invitations", headers=h),
         client.patch("/api/v1/club", headers=h, json={"name": "przejęty"}),
-        client.delete(f"/api/team/members/{uuid4()}", headers=h),
+        client.delete(f"/api/v1/club/members/{uuid4()}", headers=h),
         client.get(f"/api/v1/events/{a['event_id']}/availability", headers=h),
     ]
     assert [r.status_code for r in checks] == [403] * len(checks)
@@ -154,25 +151,23 @@ def test_role_field_cannot_be_mass_assigned(clubs) -> None:
     h = bearer(a["player"])
     assert client.patch("/api/v1/users/me", headers=h,
                         json={"full_name": "P", "role": "coach"}).status_code == 422
-    assert client.patch("/api/auth/me", headers=h, json={"role": "coach"}).status_code == 422
+    assert client.patch("/api/v1/users/me", headers=h, json={"role": "coach"}).status_code == 422
     assert client.get("/api/v1/users/me", headers=h).json()["role"] == "player"
 
 
 def test_responses_do_not_leak_extra_fields(clubs) -> None:
     a, _ = clubs
-    me = client.get("/api/auth/me", headers=bearer(a["player"])).json()
+    me = client.get("/api/v1/users/me", headers=bearer(a["player"])).json()
     assert "password_hash" not in me
     # API3: players do not need other members' e-mail addresses.
-    for path in ("/api/team/members", "/api/v1/club/members"):
-        body = client.get(path, headers=bearer(a["player"])).json()
-        members = body["items"] if isinstance(body, dict) else body
-        assert members and all("email" not in m for m in members), path
-    coach_view = client.get("/api/team/members", headers=bearer(a["coach"])).json()
+    members = client.get("/api/v1/club/members", headers=bearer(a["player"])).json()["items"]
+    assert members and all("email" not in m for m in members)
+    coach_view = client.get("/api/v1/club/members", headers=bearer(a["coach"])).json()["items"]
     assert all("email" in m for m in coach_view)
 
 
-@pytest.mark.parametrize("path", ["/api/auth/login", "/api/v1/auth/login"])
-def test_login_is_rate_limited(path: str) -> None:
+def test_login_is_rate_limited() -> None:
+    path = "/api/v1/auth/login"
     statuses = [client.post(path, json={"email": f"nobody-{uuid4().hex}@example.com",
                                         "password": "wrong"}).status_code for _ in range(12)]
     assert 429 in statuses
@@ -183,14 +178,15 @@ def test_locked_account_is_indistinguishable_from_unknown_account(clubs) -> None
     assert client.post("/api/v1/auth/register-coach", json={
         "email": email, "password": PASSWORD, "full_name": "L", "club_name": "L"}).status_code == 201
     for _ in range(5):
-        client.post("/api/auth/login", json={"email": email, "password": "wrong"})
-    locked = client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
-    unknown = client.post("/api/auth/login", json={"email": f"x-{email}", "password": PASSWORD})
+        client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"})
+    locked = client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    unknown = client.post("/api/v1/auth/login", json={"email": f"x-{email}", "password": PASSWORD})
     assert locked.status_code == unknown.status_code == 401
     assert locked.json() == unknown.json()
 
 
-@pytest.mark.parametrize("path", ["/api/v1/events", "/api/v1/tactics", "/api/v1/medical-reports"])
+@pytest.mark.parametrize("path", ["/api/v1/events", "/api/v1/tactics", "/api/v1/medical-reports",
+                                  "/api/v1/medical-reports/absences"])
 def test_pagination_is_bounded(clubs, path: str) -> None:
     a, _ = clubs
     h = bearer(a["coach"])
@@ -208,7 +204,7 @@ def test_error_responses_do_not_expose_internals() -> None:
 
 def test_api_responses_are_not_cacheable(clubs) -> None:
     a, _ = clubs
-    response = client.get("/api/auth/me", headers=bearer(a["player"]))
+    response = client.get("/api/v1/users/me", headers=bearer(a["player"]))
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -234,17 +230,17 @@ def test_refresh_token_reuse_revokes_whole_family() -> None:
 
 def test_logout_revokes_refresh_token() -> None:
     club = new_club()
-    assert client.post("/api/auth/logout", json={"refresh_token": club["player_refresh"]}).status_code == 204
-    assert client.post("/api/auth/refresh", json={"refresh_token": club["player_refresh"]}).status_code == 401
+    assert client.post("/api/v1/auth/logout", json={"refresh_token": club["player_refresh"]}).status_code == 204
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": club["player_refresh"]}).status_code == 401
 
 
 def test_password_change_ends_other_sessions() -> None:
     club = new_club()
     other_session = login_v1(club["player_email"])
     time.sleep(1.1)  # tokens_valid_after has 1 s resolution (JWT iat is an integer)
-    changed = client.post("/api/auth/password", headers=bearer(club["player"]), json={
+    changed = client.post("/api/v1/auth/change-password", headers=bearer(club["player"]), json={
         "current_password": PASSWORD, "new_password": "Another-Purple-93!"})
-    assert changed.status_code == 204
+    assert changed.status_code == 200
     assert client.get("/api/v1/users/me", headers=bearer(other_session["access_token"])).status_code == 401
     assert client.post("/api/v1/auth/refresh",
                        json={"refresh_token": other_session["refresh_token"]}).status_code == 401

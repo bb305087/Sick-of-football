@@ -66,7 +66,7 @@ For local development the API is available at `http://127.0.0.1:8000`. Check
 the database-backed health endpoint and open Swagger UI:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/api/health
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
 Start-Process http://127.0.0.1:8000/docs
 ```
 
@@ -194,20 +194,16 @@ Documentation: `http://127.0.0.1:8000/docs`
 
 Main endpoints include:
 
-- `GET /api/health`
-- `POST /api/auth/login`
-- `POST /api/v1/auth/register-coach`
-- `POST /api/v1/auth/register-player`
-- `POST /api/auth/refresh`
-- `GET /api/auth/me`
-- `GET /api/events`
-- `POST /api/events` (coach only)
-- `GET /api/team/members`
-- `GET /api/tactics`
-- `POST /api/tactics` (coach only)
-- `GET /api/medical-reports` (coach only)
-- `DELETE /api/medical-reports/{report_id}` (coach only)
+- `GET /api/v1/health`
+- `POST /api/v1/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`
+- `POST /api/v1/auth/register-coach`, `/auth/register-player`
+- `GET|PATCH /api/v1/users/me`, `GET|PUT /api/v1/users/me/photo`
+- `GET /api/v1/events`, `POST /api/v1/events` (coach only),
+  `PUT /api/v1/events/{event_id}/availability`
+- `GET /api/v1/club/members`, `DELETE /api/v1/club/members/{member_id}` (coach only)
+- `GET /api/v1/tactics`, `POST|PUT|DELETE /api/v1/tactics` (coach only)
+- `GET|POST /api/v1/medical-reports`, `DELETE /api/v1/medical-reports/{report_id}` (coach only)
+- `GET /api/v1/medical-reports/absences` (coach only, decrypted absence reasons)
 
 Chronione endpointy wymagaja naglowka `Authorization` z tokenem dostepowym
-w schemacie Bearer. Wersjonowane endpointy sa dostepne pod `/api/v1`; trasy
-`/api` pozostaja dostepne dla obecnego klienta Flutter.
+w schemacie Bearer. Aplikacja ma jedna wersje API: `/api/v1`.

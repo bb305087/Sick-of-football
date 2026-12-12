@@ -16,7 +16,7 @@ client = TestClient(app)
 
 def login(email: str, password: str) -> str:
     response = client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"email": email, "password": password},
     )
     assert response.status_code == 200
@@ -24,7 +24,7 @@ def login(email: str, password: str) -> str:
 
 
 def test_health_endpoint() -> None:
-    response = client.get("/api/health")
+    response = client.get("/api/v1/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
@@ -32,7 +32,7 @@ def test_health_endpoint() -> None:
 
 def test_login_returns_access_token_and_role() -> None:
     response = client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"email": "admin", "password": "admin"},
     )
 
@@ -103,12 +103,12 @@ def test_coach_registration_login_and_tactic_creation() -> None:
 
 def test_refresh_token_returns_new_access_token() -> None:
     response = client.post(
-        "/api/auth/login",
+        "/api/v1/auth/login",
         json={"email": "admin", "password": "admin"},
     )
 
     refresh_response = client.post(
-        "/api/auth/refresh",
+        "/api/v1/auth/refresh",
         json={"refresh_token": response.json()["refresh_token"]},
     )
 
@@ -121,7 +121,7 @@ def test_player_cannot_read_medical_reports() -> None:
     token = login("player@example.com", "password123")
 
     response = client.get(
-        "/api/medical-reports",
+        "/api/v1/medical-reports",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -132,36 +132,86 @@ def test_coach_can_read_medical_reports() -> None:
     token = login("admin", "admin")
 
     response = client.get(
-        "/api/medical-reports",
+        "/api/v1/medical-reports",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
-    assert response.json()[0]["reason"] == "Kontuzja kolana"
+    assert response.json()["items"][0]["diagnosis"] == "Kontuzja kolana"
 
 
 def test_coach_sees_at_least_eleven_seeded_players() -> None:
     token = login("admin", "admin")
 
     response = client.get(
-        "/api/team/members",
+        "/api/v1/club/members?limit=100",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
-    assert all("nationality" in member for member in response.json())
-    players = [member for member in response.json() if member["role"] == "player"]
+    members = response.json()["items"]
+    assert all("nationality" in member for member in members)
+    players = [member for member in members if member["role"] == "player"]
     assert len(players) >= 11
-    assert any(member["name"] == "Jan Kowalski" for member in players)
+    assert any(member["full_name"] == "Jan Kowalski" for member in players)
 
 
 def test_player_sees_only_published_tactics() -> None:
     token = login("player@example.com", "password123")
 
     response = client.get(
-        "/api/tactics",
+        "/api/v1/tactics",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
-    assert all(tactic["published"] for tactic in response.json())
+    assert all(tactic["is_published"] for tactic in response.json()["items"])
+
+
+def test_single_api_version_only() -> None:
+    paths = {route.path for route in app.routes if hasattr(route, "methods")}
+    assert all(path.startswith("/api/v1/") or path in {"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
+               for path in paths)
+
+
+def test_client_flows_on_v1() -> None:
+    from tests.test_authz_matrix import bearer, login_v1, new_club, PASSWORD
+
+    club = new_club()
+    coach, player = bearer(club["coach"]), bearer(club["player"])
+
+    # login returns the user with profile fields; profile update changes only sent fields
+    body = login_v1(club["player_email"])
+    assert body["user"]["role"] == "player" and body["user"]["nationality"] is None
+    me = client.patch("/api/v1/users/me", headers=player, json={
+        "nationality": "PL", "date_of_birth": None, "position": "ST", "preferred_foot": "right"})
+    assert me.status_code == 200 and me.json()["nationality"] == "PL"
+    assert me.json()["full_name"] == "Player"
+
+    # profile photo round trip + validation
+    photo = {"content": "aGVsbG8=", "content_type": "image/png"}
+    assert client.get("/api/v1/users/me/photo", headers=player).json()["content"] is None
+    assert client.put("/api/v1/users/me/photo", headers=player, json=photo).status_code == 200
+    assert client.get("/api/v1/users/me/photo", headers=player).json() == photo
+    assert client.put("/api/v1/users/me/photo", headers=player,
+                      json={**photo, "content_type": "text/html"}).status_code == 422
+
+    # members (nationality visible), availability, medical reports, member removal
+    members = client.get("/api/v1/club/members?limit=100", headers=coach).json()["items"]
+    player_id = next(m["id"] for m in members if m["role"] == "player")
+    assert next(m for m in members if m["id"] == player_id)["nationality"] == "PL"
+    availability = client.put(f"/api/v1/events/{club['event_id']}/availability", headers=player,
+                              json={"status": "injury_illness", "reason": "kontuzja"})
+    assert availability.status_code == 200
+    created = client.post("/api/v1/medical-reports", headers=coach, json={
+        "player_id": player_id, "diagnosis": "Skręcona kostka"})
+    assert created.status_code == 201
+    listed = client.get("/api/v1/medical-reports", headers=coach).json()["items"]
+    assert [r["diagnosis"] for r in listed] == ["Skręcona kostka"]
+    absences = client.get("/api/v1/medical-reports/absences", headers=coach).json()["items"]
+    assert absences[0]["reason"] == "kontuzja"
+    assert client.delete(f"/api/v1/medical-reports/{created.json()['id']}", headers=coach).status_code == 204
+    assert client.delete(f"/api/v1/club/members/{player_id}", headers=coach).status_code == 204
+    assert client.get("/api/v1/users/me", headers=player).status_code in (200, 401)
+    assert client.post("/api/v1/auth/login", json={
+        "email": club["player_email"], "password": PASSWORD}).status_code == 401

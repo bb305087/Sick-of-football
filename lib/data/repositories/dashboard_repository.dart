@@ -251,6 +251,38 @@ class DashboardRepository {
     );
   }
 
+  Future<String?> fetchLeagueUrl() async {
+    final token = await _requiredAccessToken();
+    final response = await _apiClient.get('/api/v1/club', accessToken: token);
+    return (response as Map<String, dynamic>)['league_url'] as String?;
+  }
+
+  Future<void> updateLeagueUrl(String? url) async {
+    final token = await _requiredAccessToken();
+    await _apiClient.patch(
+      '/api/v1/club',
+      accessToken: token,
+      body: {'league_url': url},
+    );
+  }
+
+  Future<void> registerDevice(String fcmToken, String platform) async {
+    final token = await _requiredAccessToken();
+    await _apiClient.post(
+      '/api/v1/devices',
+      accessToken: token,
+      body: {'fcm_token': fcmToken, 'platform': platform},
+    );
+  }
+
+  Future<void> unregisterDevice(String fcmToken) async {
+    final token = await _requiredAccessToken();
+    await _apiClient.delete(
+      '/api/v1/devices/${Uri.encodeComponent(fcmToken)}',
+      accessToken: token,
+    );
+  }
+
   Future<String> _requiredAccessToken() async {
     final token = await _storage.readAccessToken();
     if (token == null || token.isEmpty) {

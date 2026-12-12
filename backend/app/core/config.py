@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost"]
     access_token_ttl_min: int = Field(15, ge=1, le=60)
     refresh_token_ttl_days: int = Field(14, ge=1, le=30)
+    # Service account JSON z Firebase; bez niego przypomnienia push nie są wysyłane.
+    fcm_service_account_file: str | None = None
 
     @model_validator(mode="after")
     def validate_secrets(self) -> "Settings":

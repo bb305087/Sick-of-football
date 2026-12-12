@@ -96,6 +96,34 @@ flutter run --dart-define=API_BASE_URL=https://10.0.2.2:8443 `
 hosts on port 8443. A self-signed certificate must never be accepted this way
 in a production deployment; use a CA-issued certificate there.
 
+## Push notifications (FCM)
+
+Push is off unless the Firebase app config is passed at build time (values
+from Firebase console → Project settings → your Android app):
+
+```powershell
+flutter run --dart-define=API_BASE_URL=... `
+  --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_APP_ID=... `
+  --dart-define=FIREBASE_SENDER_ID=... --dart-define=FIREBASE_PROJECT_ID=...
+```
+
+After login the app asks for notification permission and registers its FCM
+token via `POST /api/v1/devices`; logout removes it with
+`DELETE /api/v1/devices/{token}`.
+
+Sending: set `FCM_SERVICE_ACCOUNT_FILE` to a Firebase service-account JSON
+(mount it into the container; never commit it), apply the migration
+(`alembic upgrade head`) and run the one-shot job from cron or any scheduler,
+e.g. every 15 minutes:
+
+```sh
+docker compose exec api sh -c "PYTHONPATH=/app python scripts/send_reminders.py"
+```
+
+Each event gets one reminder (24 h before the start) to every device in the
+club; tokens rejected by FCM as unregistered are deleted. Notification text
+contains only the event title, time and location.
+
 ## Physical Android phone over USB
 
 For a physical Android phone connected by USB, enable **USB debugging** and

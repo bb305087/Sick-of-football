@@ -24,6 +24,7 @@ class Event(UUIDPrimaryKey, CreatedAt, Base):
     opponent: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(String(5000))
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 class Availability(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "availabilities"
     __table_args__ = (UniqueConstraint("event_id", "user_id"),)

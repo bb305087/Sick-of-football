@@ -10,6 +10,7 @@ import '../../data/models/profile_photo_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/dashboard_repository.dart';
+import '../../data/services/push_service.dart';
 import '../../core/utils/nationality_flag.dart';
 import 'auth/login_screen.dart';
 import 'tactics/tactic_detail_screen.dart';
@@ -21,6 +22,7 @@ import 'profile/profile_details_screen.dart';
 import '../widgets/nationality_badge.dart';
 import 'event_detail_screen.dart';
 import 'event_editor_screen.dart';
+import 'league_table_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final String userRole;
@@ -53,6 +55,13 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadDashboardData();
+    PushService.instance.register(
+      _dashboardRepository,
+      onForegroundMessage: (text) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      },
+    );
   }
 
   @override
@@ -172,9 +181,22 @@ class _DashboardScreenState extends State<DashboardScreen>
         foregroundColor: Colors.white,
         actions: [
           IconButton(
+            icon: const Icon(Icons.leaderboard),
+            tooltip: 'Tabela ligowa',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => LeagueTableScreen(
+                  isCoach: isCoach,
+                  repository: _dashboardRepository,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Wyloguj',
             onPressed: () async {
+              await PushService.instance.unregister(_dashboardRepository);
               try {
                 await _authRepository.logout();
               } on ApiException catch (error) {

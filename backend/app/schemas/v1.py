@@ -3,12 +3,16 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.event import AvailabilityStatus, EventType
 from app.models.user import Role
+
+# Musi zgadzać się z `leagueHosts` w lib/core/utils/league_url.dart.
+LEAGUE_HOSTS = ("laczynaspilke.pl",)
 
 
 class StrictInput(BaseModel):
@@ -100,6 +104,19 @@ class LoginOut(TokenPair):
 class ClubUpdate(StrictInput):
     name: str | None = Field(default=None, max_length=100)
     league_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("league_url")
+    @classmethod
+    def league_url_allowlisted(cls, value: str | None) -> str | None:
+        # Klienci otwierają ten URL w WebView (T-10): tylko HTTPS na hostach z allowlisty.
+        if not value:
+            return None
+        url = urlsplit(value)
+        host = (url.hostname or "").lower()
+        if url.scheme != "https" or url.username or not any(
+                host == h or host.endswith("." + h) for h in LEAGUE_HOSTS):
+            raise ValueError("league_url_not_allowed")
+        return value
 
 
 class EventCreate(StrictInput):

@@ -27,9 +27,9 @@
 | Scenariusz | Co powinno się stać | Co dzieje się u nas teraz | Jak sprawdziliśmy / do wykonania |
 |---|---|---|---|
 | Poprawne logowanie | Serwer zwraca sesję, a klient zapisuje tokeny bez zapisywania hasła | Jest `POST /api/auth/login`, zapis access i refresh tokenu oraz limit `10/minute` | Test API `backend/tests/test_api.py:29-40`; przejście logowania w aplikacji |
-| Błędne logowanie i blokada | Błąd nie ujawnia, czy konto istnieje; kolejne próby są ograniczane | `401` dla błędnych danych; po 5 błędach konto jest blokowane na 15 minut, odpowiedź `429` | `backend/app/main.py:121-136`; wykonać serię błędnych logowań |
+| Błędne logowanie i blokada | Błąd nie ujawnia, czy konto istnieje; kolejne próby są ograniczane | `401` dla błędnych danych; po 5 błędach konto jest blokowane na 15 minut z tą samą odpowiedzią `401` (wcześniej `429` ujawniało istnienie konta); limit 10/min na IP na obu trasach logowania | `backend/tests/test_authz_matrix.py` — przetestowane 2026-12-12 |
 | Zwykłe żądanie chronione | Brak tokenu daje `401`, poprawny token daje dane zgodne z rolą | Klient dodaje nagłówek Bearer; endpointy rozróżniają role, np. raporty medyczne | `lib/data/datasources/api_client.dart:160-163`; `backend/tests/test_api.py:119-156` |
-| Token access wygasa w trakcie pracy | Aplikacja odświeża sesję, ponawia żądanie; przy błędzie kieruje do logowania | Po `401` klient próbuje refresh; przy nieprawidłowym refreshu czyści tokeny | `lib/data/datasources/api_client.dart:88-156`; wymusić `401` i sprawdzić ekran |
+| Token access wygasa w trakcie pracy | Aplikacja odświeża sesję, ponawia żądanie; przy błędzie kieruje do logowania | Po `401` klient próbuje refresh; przy nieprawidłowym refreshu czyści tokeny i przez `ApiClient.onSessionExpired` wraca do ekranu logowania z wyczyszczonym stosem nawigacji | `lib/main.dart`; `test/api_client_session_test.dart` — przetestowane 2026-12-12 |
 | Rotacja refresh tokenu | Każde odświeżenie zwraca nową parę, a stara para przestaje działać | Serwer unieważnia stary token i zapisuje następcę w tej samej rodzinie | `backend/app/main.py:262-277`; wykonać dwa refreshy tym samym tokenem |
 | Wylogowanie | Tokeny są usunięte z urządzenia, sesja jest unieważniona na serwerze, dane widoku znikają | Klient wysyła refresh token do `/logout`, a `finally` czyści tokeny; serwer unieważnia rodzinę | `lib/data/repositories/auth_repository.dart:64-76`; `backend/app/main.py:279-287`; sprawdzić stary token po logout |
 | Zgubiony telefon | Tokeny nie powinny dać dostępu na innym urządzeniu; użytkownik powinien móc unieważnić sesje | Tokeny są w magazynie systemowym i oznaczone `unlocked_this_device`; dostępny jest endpoint `logout-all`, ale brak scenariusza UI do jego użycia | `lib/data/datasources/secure_storage_service.dart:17-27`; `backend/app/api/v1.py:211`; sprawdzić na urządzeniu / emulatorze |
@@ -75,4 +75,3 @@
    pozostają przede wszystkim test wygaśnięcia access tokenu, ponownego użycia
    refresh tokenu, reinstalacji i zachowania UI po `401`. Wynik należy wpisać
    bezpośrednio w tabeli scenariuszy, wraz z datą i numerem commita/testu.
-

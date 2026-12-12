@@ -21,6 +21,9 @@ class ApiClient {
   final SecureStorageService _storage;
   Future<void>? _refreshInProgress;
 
+  /// Called after an unrecoverable 401 wiped the tokens (D5: back to login).
+  static void Function()? onSessionExpired;
+
   ApiClient({http.Client? client, SecureStorageService? storage})
     : _client = client ?? createApiClient(),
       _storage = storage ?? SecureStorageService();
@@ -135,7 +138,7 @@ class ApiClient {
   Future<void> _performRefresh() async {
     final refreshToken = await _storage.readRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
-      await _storage.clearTokens();
+      await _expireSession();
       throw const ApiException(401, 'Sesja wygasła. Zaloguj się ponownie.');
     }
 
@@ -149,20 +152,25 @@ class ApiClient {
       );
     } on ApiException catch (error) {
       if (error.statusCode == 401) {
-        await _storage.clearTokens();
+        await _expireSession();
       }
       rethrow;
     }
     if (response is! Map<String, dynamic> ||
         response['access_token'] is! String ||
         response['refresh_token'] is! String) {
-      await _storage.clearTokens();
+      await _expireSession();
       throw const FormatException('Nieprawidłowa odpowiedź odświeżania sesji.');
     }
     await _storage.saveTokens(
       accessToken: response['access_token'] as String,
       refreshToken: response['refresh_token'] as String,
     );
+  }
+
+  Future<void> _expireSession() async {
+    await _storage.clearTokens();
+    onSessionExpired?.call();
   }
 
   Future<String> _requiredAccessToken() async {

@@ -23,6 +23,7 @@ from .core.crypto import FieldCipher, reason_aad
 from .db.session import get_db
 from .models import Availability, Event, RefreshToken, Tactic, User, Invitation, DeviceToken, MedicalReport, ProfilePhoto
 from .models.device_token import Platform
+from .models.user import Role
 from .models.event import AvailabilityStatus, EventType
 from .schemas import (AttendanceIn, EventCreateIn, LoginIn, RefreshIn, TokenOut, UserOut,
                       TacticIn, RegisterIn, PasswordChangeIn, InvitationCreateIn,
@@ -61,7 +62,9 @@ def cipher_from_settings(settings: Settings) -> FieldCipher:
     return FieldCipher({int(k): base64.b64decode(v) for k, v in keys.items()},
                        settings.active_encryption_key_id)
 
-app = FastAPI(title="Sick of Football API", version="2.0.0")
+# API9: no public Swagger/OpenAPI schema in production.
+_no_docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if get_settings().env == "prod" else {}
+app = FastAPI(title="Sick of Football API", version="2.0.0", **_no_docs)
 app.state.limiter = limiter
 
 @app.exception_handler(RateLimitExceeded)
@@ -80,7 +83,10 @@ app.add_middleware(
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     request_id = request.headers.get("x-request-id") or str(uuid4())
-    if request.headers.get("content-length") and int(request.headers["content-length"]) > 1_048_576:
+    content_length = request.headers.get("content-length", "0")
+    if not content_length.isdigit():
+        return Response("invalid content-length", status_code=400, headers={"X-Request-ID": request_id})
+    if int(content_length) > 1_048_576:
         logger.warning(
             "http_request_rejected method=%s path=%s status=413 request_id=%s",
             request.method,
@@ -103,6 +109,8 @@ async def security_middleware(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    # D5: API responses carry tokens and personal data; endpoints may override.
+    response.headers.setdefault("Cache-Control", "no-store")
     logger.info(
         "http_request method=%s path=%s status=%s duration_ms=%.1f request_id=%s",
         request.method,
@@ -130,12 +138,14 @@ async def login(
     valid = await verify_password(user.password_hash if user else DUMMY_HASH, credentials.password)
     now = datetime.now(timezone.utc)
     if user is not None and user.locked_until and user.locked_until > now:
-        raise HTTPException(429, "account_locked")
+        # Same answer as a wrong password, so lockout does not reveal that the account exists.
+        raise HTTPException(401, "invalid_credentials")
     if user is None or not valid or not user.is_active:
         if user is not None:
             user.failed_login_attempts += 1
             if user.failed_login_attempts >= 5:
                 user.locked_until = now + timedelta(minutes=15)
+                user.failed_login_attempts = 0
             await db.commit()
         await audit(db, "login_failed", actor_id=user.id if user else None,
                     ip=request.client.host if request.client else None)
@@ -156,25 +166,26 @@ async def login(
                     expires_in=settings.access_token_ttl_min * 60, user=public_user(user))
 
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201)
-async def register(request: RegisterIn, db: Annotated[AsyncSession, Depends(get_db)],
+@limiter.limit("5/minute")
+async def register(payload: RegisterIn, request: Request, db: Annotated[AsyncSession, Depends(get_db)],
                    settings: Annotated[Settings, Depends(get_settings)]) -> TokenOut:
-    email = request.email.casefold()
+    email = payload.email.casefold()
     try:
-        validate_password_strength(request.password, email, request.full_name)
+        validate_password_strength(payload.password, email, payload.full_name)
     except ValueError as exc:
         raise HTTPException(422, "invalid_password") from exc
     if await db.scalar(select(User).where(User.email == email)):
         raise HTTPException(409, "email_in_use")
     club_id = None
     invitation = None
-    if request.invitation_token:
+    if payload.invitation_token:
         invitation = await db.scalar(select(Invitation).where(
-            Invitation.token_hash == sha256_hex(request.invitation_token)).with_for_update())
+            Invitation.token_hash == sha256_hex(payload.invitation_token)).with_for_update())
         now = datetime.now(timezone.utc)
         if invitation is None or invitation.revoked_at or invitation.expires_at <= now or invitation.used_count >= invitation.max_uses:
             raise HTTPException(400, "invalid_invitation")
         club_id = invitation.club_id
-    user = User(email=email, password_hash=await hash_password(request.password), full_name=request.full_name,
+    user = User(email=email, password_hash=await hash_password(payload.password), full_name=payload.full_name,
                 role="player", club_id=club_id)
     db.add(user)
     if invitation:
@@ -382,8 +393,10 @@ async def delete_tactic(tactic_id: UUID,
 async def team_members(user: Annotated[User, Depends(require_club_member)],
                        db: Annotated[AsyncSession, Depends(get_db)]) -> list[dict]:
     rows = (await db.scalars(select(User).where(User.club_id == user.club_id).order_by(User.full_name))).all()
-    return [{"id": str(member.id), "name": member.full_name, "email": member.email,
-             "role": member.role.value, "nationality": member.nationality}
+    # API3: only the coach needs members' e-mail addresses.
+    return [{"id": str(member.id), "name": member.full_name, "role": member.role.value,
+             "nationality": member.nationality,
+             **({"email": member.email} if user.role == Role.COACH else {})}
             for member in rows]
 
 @app.delete("/api/team/members/{member_id}", status_code=204)

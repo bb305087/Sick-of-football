@@ -49,7 +49,9 @@ class _LoginScreenState extends State<LoginScreen> {
         });
 
         if (!mounted) return;
-        Navigator.of(context).push(
+        _passwordController.clear();
+        // Replace, so "back" from the dashboard does not return to a filled login form.
+        Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (context) => DashboardScreen(
               userRole: user.role == 'coach' ? 'Trener' : 'Zawodnik',

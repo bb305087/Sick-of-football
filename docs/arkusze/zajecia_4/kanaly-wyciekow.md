@@ -9,7 +9,7 @@
 | Schowek | Potencjalnie | Kod aplikacji nie używa schowka do tokenów ani haseł | Nie implementować kopiowania sekretów; dla kodów zaproszeń ustalić osobną politykę |
 | Zrzuty ekranu | Tak | Brak `FLAG_SECURE` i zasłony przy przejściu do tła | Chronić ekran raportów medycznych i widoki z danymi osobowymi |
 | Klawiatura | Tak | Formularze logowania przyjmują hasło; ustawienia autofill wymagają weryfikacji | `obscureText`, `textContentType: password`, wyłączenie uczenia dla sekretów |
-| Cache HTTP / WebView | Ograniczone | `ApiClient` nie implementuje cache; aplikacja nie zawiera WebView | Nie cache'ować odpowiedzi z danymi osobowymi; `Cache-Control: no-store` dla endpointów wrażliwych |
+| Cache HTTP / WebView | Ograniczone | `ApiClient` nie implementuje cache; aplikacja nie zawiera WebView | Nie cache'ować odpowiedzi z danymi osobowymi; wdrożone: middleware backendu ustawia domyślnie `Cache-Control: no-store` (test `test_api_responses_are_not_cacheable`) |
 
 ## Priorytety
 

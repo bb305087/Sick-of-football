@@ -4,13 +4,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import delete, func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
-from app.main import cipher_from_settings, create_access_token
+from app.main import cipher_from_settings, create_access_token, limiter
 from app.models import Availability, Club, DeviceToken, Event, Invitation, MedicalReport, Tactic, User
 from app.models.device_token import Platform
 from app.models.event import AvailabilityStatus, EventType
@@ -26,6 +26,10 @@ from app.security import hash_password, new_opaque_token, sha256_hex, validate_p
 from app.services.audit import audit
 from app.services.scoping import get_event_or_404, get_tactic_or_404
 from app.core.crypto import reason_aad
+
+# API4: bounded pagination for every list endpoint.
+Limit = Annotated[int, Query(ge=1, le=100)]
+Offset = Annotated[int, Query(ge=0, le=10000)]
 
 router = APIRouter(prefix="/api/v1")
 
@@ -66,8 +70,9 @@ async def health() -> dict[str, str]:
 
 
 @router.post("/auth/register-coach", response_model=UserMe, status_code=201)
+@limiter.limit("5/minute")
 async def register_coach(
-    payload: RegisterCoach, db: Annotated[AsyncSession, Depends(get_db)],
+    payload: RegisterCoach, request: Request, db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserMe:
     email = payload.email.casefold()
     try:
@@ -89,8 +94,9 @@ async def register_coach(
 
 
 @router.post("/auth/register-player", response_model=UserMe, status_code=201)
+@limiter.limit("5/minute")
 async def register_player(
-    payload: RegisterPlayer, db: Annotated[AsyncSession, Depends(get_db)],
+    payload: RegisterPlayer, request: Request, db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserMe:
     email = payload.email.casefold()
     try:
@@ -126,6 +132,7 @@ async def register_player(
 
 
 @router.post("/auth/login", response_model=TokenPair)
+@limiter.limit("10/minute")
 async def login(
     payload: Login, request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -296,10 +303,8 @@ async def update_club(
 async def list_members(
     user: Annotated[User, Depends(require_club_member)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    limit: int = 20, offset: int = 0,
+    limit: Limit = 20, offset: Offset = 0,
 ) -> dict:
-    if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
-        raise HTTPException(422, "invalid_pagination")
     query = select(User).where(User.club_id == user.club_id).order_by(User.full_name).limit(limit).offset(offset)
     members = list((await db.scalars(query)).all())
     total = await db.scalar(select(func.count(User.id)).where(User.club_id == user.club_id))
@@ -312,7 +317,7 @@ async def list_members(
 async def list_events(
     user: Annotated[User, Depends(require_club_member)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    limit: int = 20, offset: int = 0,
+    limit: Limit = 20, offset: Offset = 0,
 ) -> dict:
     query = select(Event).where(Event.club_id == user.club_id).order_by(Event.starts_at).limit(limit).offset(offset)
     events = list((await db.scalars(query)).all())
@@ -424,20 +429,23 @@ async def availability_summary(
     await get_event_or_404(db, event_id, user.club_id)
     rows = list((await db.scalars(select(Availability).where(Availability.event_id == event_id))).all())
     present = sum(row.status == AvailabilityStatus.PRESENT for row in rows)
-    return {"present": present, "absent": len(rows) - present, "no_response": 0}
+    members = await db.scalar(select(func.count(User.id)).where(User.club_id == user.club_id)) or 0
+    return {"present": present, "absent": len(rows) - present,
+            "no_response": max(members - len(rows), 0)}
 
 
 @router.get("/events/{event_id}/availability")
 async def list_availability(
     event_id: UUID, user: Annotated[User, Depends(require_coach)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    limit: int = 20, offset: int = 0,
+    limit: Limit = 20, offset: Offset = 0,
 ) -> dict:
     await get_event_or_404(db, event_id, user.club_id)
+    # Event filter lives in ON, otherwise members without an answer are dropped.
     query = select(User, Availability).join(
-        Availability, Availability.user_id == User.id, isouter=True,
-    ).where(User.club_id == user.club_id, Availability.event_id == event_id
-            ).order_by(User.full_name).limit(limit).offset(offset)
+        Availability, and_(Availability.user_id == User.id, Availability.event_id == event_id),
+        isouter=True,
+    ).where(User.club_id == user.club_id).order_by(User.full_name).limit(limit).offset(offset)
     rows = (await db.execute(query)).all()
     items = [{"user_id": member.id, "full_name": member.full_name,
               "status": availability.status if availability else "no_response"}
@@ -451,7 +459,7 @@ async def medical_reports(
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
     response: Response,
-    limit: int = 20, offset: int = 0,
+    limit: Limit = 20, offset: Offset = 0,
 ) -> dict:
     response.headers["Cache-Control"] = "no-store"
     query = select(Availability, Event, User).join(
@@ -508,7 +516,7 @@ async def delete_medical_report(
 async def list_tactics(
     user: Annotated[User, Depends(require_club_member)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    limit: int = 20, offset: int = 0,
+    limit: Limit = 20, offset: Offset = 0,
 ) -> dict:
     query = select(Tactic).where(Tactic.club_id == user.club_id)
     if user.role != Role.COACH:
@@ -653,8 +661,9 @@ async def register_device(
 
 
 @router.post("/invitations/preview")
+@limiter.limit("20/minute")
 async def preview_invitation(
-    payload: InvitationPreview, db: Annotated[AsyncSession, Depends(get_db)],
+    payload: InvitationPreview, request: Request, db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, str]:
     invitation = await db.scalar(select(Invitation).where(
         Invitation.token_hash == sha256_hex(payload.token),

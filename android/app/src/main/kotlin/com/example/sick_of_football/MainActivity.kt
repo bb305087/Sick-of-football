@@ -2,10 +2,11 @@ package com.example.sick_of_football
 
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity jest wymagane przez local_auth.
+class MainActivity : FlutterFragmentActivity() {
     private val screenCaptureChannel = "sick_of_football/screen_capture"
     private var screenCaptureProtected = false
 

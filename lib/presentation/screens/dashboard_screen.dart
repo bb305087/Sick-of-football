@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../../data/datasources/api_client.dart';
 import '../../data/models/dashboard_models.dart';
@@ -30,7 +31,8 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
   final DashboardRepository _dashboardRepository = DashboardRepository();
   final AuthRepository _authRepository = AuthRepository();
@@ -38,6 +40,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<TeamMemberModel> _teamMembers = [];
   List<TacticModel> _tactics = [];
   List<MedicalReportModel> _medicalReports = [];
+  // Raporty medyczne trenera są pobierane dopiero po biometrii (T-14).
+  bool _medicalUnlocked = false;
   UserModel? _currentUser;
   File? _profilePhoto;
   Uint8List? _profilePhotoBytes;
@@ -47,7 +51,59 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadDashboardData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Po przejściu aplikacji w tło wymagamy ponownej biometrii i czyścimy dane zdrowotne z pamięci.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused || !_medicalUnlocked) return;
+    setState(() {
+      _medicalUnlocked = false;
+      _medicalReports = [];
+      if (_selectedIndex == 2) _selectedIndex = 0;
+    });
+  }
+
+  Future<void> _unlockMedicalReports() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final auth = LocalAuthentication();
+    bool ok;
+    try {
+      ok = await auth.isDeviceSupported() &&
+          await auth.authenticate(
+            localizedReason: 'Potwierdź tożsamość, aby zobaczyć raporty medyczne',
+            persistAcrossBackgrounding: true,
+          );
+    } on LocalAuthException {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Dostęp do raportów wymaga biometrii lub blokady ekranu.'),
+      ));
+      return;
+    }
+    try {
+      final reports = await _dashboardRepository.fetchMedicalReports();
+      if (!mounted) return;
+      setState(() {
+        _medicalReports = reports;
+        _medicalUnlocked = true;
+        _selectedIndex = 2;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   Future<void> _loadDashboardData() async {
@@ -57,11 +113,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _dashboardRepository.fetchTeamMembers(),
         _dashboardRepository.fetchTactics(),
       ];
-      int? medicalReportsIndex;
-      if (widget.userRole == 'Trener') {
-        medicalReportsIndex = requests.length;
-        requests.add(_dashboardRepository.fetchMedicalReports());
-      }
       final currentUserIndex = requests.length;
       requests.add(_authRepository.fetchCurrentUser());
       final results = await Future.wait(requests);
@@ -78,10 +129,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _tactics = results[2] as List<TacticModel>;
         _currentUser = results[currentUserIndex] as UserModel;
         _profilePhotoBytes = profilePhoto?.bytes;
-        if (medicalReportsIndex != null) {
-          _medicalReports =
-              results[medicalReportsIndex] as List<MedicalReportModel>;
-        }
         _isLoading = false;
       });
     } on ApiException catch (error) {
@@ -157,6 +204,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         unselectedItemColor: Colors.grey[600],
         type: BottomNavigationBarType.fixed,
         onTap: (index) {
+          if (index == 2 && isCoach && !_medicalUnlocked) {
+            _unlockMedicalReports();
+            return;
+          }
           setState(() {
             _selectedIndex = index;
           });

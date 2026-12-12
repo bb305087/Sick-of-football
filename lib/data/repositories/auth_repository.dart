@@ -61,6 +61,15 @@ class AuthRepository {
     await _apiClient.post('/api/v1/auth/register-player', body: body);
   }
 
+  /// Nazwa klubu dla tokenu zaproszenia; backend odrzuca token nieważny lub zużyty.
+  Future<String> previewInvitation(String token) async {
+    final response = await _apiClient.post(
+      '/api/v1/invitations/preview',
+      body: {'token': token},
+    );
+    return (response as Map<String, dynamic>)['club_name'] as String;
+  }
+
   Future<void> logout() async {
     final refreshToken = await _storage.readRefreshToken();
     try {

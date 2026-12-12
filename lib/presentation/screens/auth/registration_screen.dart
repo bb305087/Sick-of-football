@@ -7,7 +7,10 @@ import '../../../data/repositories/auth_repository.dart';
 enum RegistrationRole { player, coach }
 
 class RegistrationScreen extends StatefulWidget {
-  const RegistrationScreen({super.key});
+  /// Token z linku `bklasa://invite/...`; wypełnia formularz zawodnika.
+  final String? inviteToken;
+
+  const RegistrationScreen({super.key, this.inviteToken});
 
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
@@ -27,7 +30,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
 
+  String? _invitedClubName;
+
   bool get _isCoach => _role == RegistrationRole.coach;
+
+  @override
+  void initState() {
+    super.initState();
+    final token = widget.inviteToken;
+    if (token == null) return;
+    _inviteTokenController.text = token;
+    _authRepository.previewInvitation(token).then(
+      (club) {
+        if (mounted) setState(() => _invitedClubName = club);
+      },
+      onError: (_) => _showError('Zaproszenie jest nieważne lub wygasło.'),
+    );
+  }
 
   Future<void> _handleRegistration() async {
     if (!_formKey.currentState!.validate()) return;
@@ -154,6 +173,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                    if (_invitedClubName != null && !_isCoach)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          'Zaproszenie do klubu: $_invitedClubName',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     const SizedBox(height: 24),
                     SegmentedButton<RegistrationRole>(
                       segments: const [

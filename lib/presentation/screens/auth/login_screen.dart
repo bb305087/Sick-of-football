@@ -273,11 +273,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: const Text('Nie masz konta? Zarejestruj się'),
                     ),
 
-                    // Opcjonalne wejście na biometrię / link zaproszeniowy
+                    // Rejestracja przyjmuje wklejony link bklasa://invite/... lub sam token
                     TextButton(
-                      onPressed: () {
-                        // Tutaj można dodać obsługę głębokiego linku (Deep Link) np. bklasa://invite/...
-                      },
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const RegistrationScreen(),
+                        ),
+                      ),
                       child: const Text(
                         'Masz link z zaproszeniem do szatni? Kliknij tutaj',
                         style: TextStyle(color: Colors.grey),
